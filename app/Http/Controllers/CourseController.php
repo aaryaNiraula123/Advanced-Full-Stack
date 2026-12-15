@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Http\Requests\StoreCourseRequest;
 use App\Http\Requests\UpdateCourseRequest;
 use App\Models\Course;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
@@ -14,28 +15,53 @@ class CourseController extends Controller
 {
     public function index(Request $request): View
     {
-        Gate::authorize('viewAnyCourse');
         $user = $request->user();
-        $courses = $user->is_admin
-            ? Course::all()
-            : Course::where('user_id', $user->id)->get();
+        $courses = $user->isAdmin()
+            ? Course::latest()->get()
+            : $user->courses()->latest()->get();
 
         return view('course.list', ['courses' => $courses]);
     }
 
-    /**
-     * Show the form for creating a new resource.
-     */
+    public function search(Request $request): JsonResponse
+    {
+        $search = (string) $request->query('search', '');
+        $user = $request->user();
+
+        $query = Course::query();
+
+        // Normal users only search their own courses. Admins can search all courses.
+        if (! $user->isAdmin()) {
+            $query->where('user_id', $user->id);
+        }
+
+        if ($search !== '') {
+            $query->where('name', 'like', '%' . $search . '%');
+        }
+
+        $courses = $query->latest()->get()->map(function (Course $course) use ($user) {
+            return [
+                'id' => $course->id,
+                'name' => $course->name,
+                'duration' => $course->duration,
+                'fee' => $course->fee,
+                'difficulty' => $course->difficulty,
+                'is_active' => $course->is_active,
+                'user_id' => $course->user_id,
+                'can_manage' => $user->isAdmin() || $user->id === $course->user_id,
+            ];
+        })->values();
+
+        return response()->json([
+            'courses' => $courses,
+        ]);
+    }
+
     public function create(): View
     {
-        Gate::authorize('createCourse');
-
         return view('course.create');
     }
 
-    /**
-     * Store a newly created resource in storage.
-     */
     public function store(StoreCourseRequest $request): RedirectResponse
     {
         $course = $request->user()->courses()->create($request->validated());
@@ -44,44 +70,32 @@ class CourseController extends Controller
             ->with('success', "Course {$course->name} created successfully!");
     }
 
-    /**
-     * Display the specified resource.
-     */
     public function show(Course $course): View
     {
-        Gate::authorize('viewCourse', $course);
+        Gate::authorize('manage-course', $course);
 
         return view('course.detail', ['course' => $course]);
     }
 
-    /**
-     * Show the form for editing the specified resource.
-     */
     public function edit(Course $course): View
     {
-        Gate::authorize('updateCourse', $course);
+        Gate::authorize('manage-course', $course);
 
         return view('course.edit', ['course' => $course]);
     }
 
-    /**
-     * Update the specified resource in storage.
-     */
     public function update(UpdateCourseRequest $request, Course $course): RedirectResponse
     {
-        Gate::authorize('updateCourse', $course);
+        Gate::authorize('manage-course', $course);
         $course->update($request->validated());
 
         return redirect()->route('courses.show', $course)
             ->with('success', 'Course updated successfully!');
     }
 
-    /**
-     * Remove the specified resource from storage.
-     */
     public function destroy(Course $course): RedirectResponse
     {
-        Gate::authorize('deleteCourse', $course);
+        Gate::authorize('manage-course', $course);
         $course->delete();
 
         return redirect()->route('courses.index')

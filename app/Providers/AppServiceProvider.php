@@ -23,18 +23,20 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
-        Gate::before(fn (User $user): ?bool => $user->is_admin ? true : null);
+        Gate::define('manage-course', function (User $user, Course $course): bool {
+            return $user->isAdmin() || $user->id === $course->user_id;
+        });
 
-        Gate::define('viewAnyCourse', fn (User $user): bool => true);
         Gate::define('createCourse', fn (User $user): bool => true);
-        Gate::define('viewCourse', fn (User $user, Course $course): bool => $user->id === $course->user_id);
-        Gate::define('updateCourse', fn (User $user, Course $course): bool => $user->id === $course->user_id);
-        Gate::define('deleteCourse', fn (User $user, Course $course): bool => $user->id === $course->user_id);
+
+        Gate::define('manage-student', function (User $user, Student $student): bool {
+            return $user->isAdmin() || $user->id === $student->user_id;
+        });
 
         Gate::define('viewAnyStudent', fn (User $user): bool => true);
         Gate::define('createStudent', fn (User $user): bool => true);
-        Gate::define('viewStudent', fn (User $user, Student $student): bool => true);
-        Gate::define('updateStudent', fn (User $user, Student $student): bool => true);
-        Gate::define('deleteStudent', fn (User $user, Student $student): bool => true);
+        Gate::define('viewStudent', fn (User $user, Student $student): bool => $user->isAdmin() || $user->id === $student->user_id);
+        Gate::define('updateStudent', fn (User $user, Student $student): bool => $user->isAdmin() || $user->id === $student->user_id);
+        Gate::define('deleteStudent', fn (User $user, Student $student): bool => $user->isAdmin() || $user->id === $student->user_id);
     }
 }
